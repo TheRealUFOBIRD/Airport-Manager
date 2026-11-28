@@ -1,0 +1,7 @@
+/* STUB — replaced by the UI agent. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; color: #e8ecf1; font-family: Inter, system-ui, sans-serif; }
+#app, #viewport { position: absolute; inset: 0; }
+#ui { position: absolute; inset: 0; pointer-events: none; }
+#ui > * { pointer-events: auto; }
+#loading, #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; background: #0e1116; z-index: 100; }
+#fatal pre { white-space: pre-wrap; max-width: 80vw; color: #ff9a9a; }

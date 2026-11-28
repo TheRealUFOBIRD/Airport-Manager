@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Model Viewer — Airport Manager</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #14181e; color: #e8ecf1; font: 13px Inter, system-ui, sans-serif; overflow: hidden; }
+  #list { position: absolute; left: 0; top: 0; bottom: 0; width: 220px; overflow: auto; background: #0d1015ee; border-right: 1px solid #263040; }
+  #list div { padding: 5px 12px; cursor: pointer; }
+  #list div:hover { background: #1d2633; }
+  #list div.on { background: #2a5b8a; }
+  #info { position: absolute; right: 12px; top: 12px; background: #0d1015cc; padding: 8px 12px; border-radius: 8px; white-space: pre; font-family: monospace; }
+  #c { position: absolute; left: 220px; right: 0; top: 0; bottom: 0; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="list"></div><div id="c"></div><div id="info"></div>
+<script type="module">
+// Usage: tools/model-viewer.html?m=<modelId>&tint=%23ff0000   (also: ?grid=all shows every model in a grid)
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { listModels, createModelObject, getModel } from '../js/models/index.js';
+
+const el = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+el.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#9db4c8');
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.5;
+const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 500);
+cam.position.set(4, 4, 6);
+const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
+scene.add(new THREE.HemisphereLight('#dfefff', '#5a5040', 0.9));
+const sun = new THREE.DirectionalLight('#fff1dc', 2.6); sun.position.set(8, 14, 6); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, far: 80 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#7d8079', roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(60, 60, '#33373d', '#585d63'); grid.position.y = 0.002; scene.add(grid);
+
+const params = new URLSearchParams(location.search);
+const tint = params.get('tint') || '#3a7bd5';
+let current = null;
+function show(id) {
+  if (current) scene.remove(current);
+  const t0 = performance.now();
+  if (id === '*all') {
+    current = new THREE.Group();
+    let x = 0, z = 0, rowH = 0;
+    for (const m of listModels()) {
+      const o = createModelObject(m, { tint }); const b = getModel(m).bounds;
+      const w = b.max.x - b.min.x, d = b.max.z - b.min.z;
+      if (x > 60) { x = 0; z += rowH + 2; rowH = 0; }
+      o.position.set(x + w / 2, 0, z + d / 2); x += w + 2; rowH = Math.max(rowH, d);
+      current.add(o);
+    }
+  } else current = createModelObject(id, { tint });
+  scene.add(current);
+  const def = id === '*all' ? null : getModel(id);
+  const box = new THREE.Box3().setFromObject(current);
+  const size = box.getSize(new THREE.Vector3());
+  let tris = 0; current.traverse((o) => { if (o.isMesh) tris += o.geometry.index.count / 3; });
+  document.getElementById('info').textContent =
+    `${id}\nsize  ${size.x.toFixed(2)} x ${size.y.toFixed(2)} x ${size.z.toFixed(2)}\ntris  ${tris}\nparts ${def ? def.parts.map((p) => p.mat).join(', ') : '-'}\nbuild ${(performance.now() - t0).toFixed(1)} ms` +
+    (def ? `\nanchors ${JSON.stringify(def.anchors)}` : '');
+  const r = Math.max(size.x, size.y, size.z);
+  ctl.target.set(0, size.y / 2, id === '*all' ? box.getCenter(new THREE.Vector3()).z : 0);
+  if (id === '*all') ctl.target.x = box.getCenter(new THREE.Vector3()).x;
+  cam.position.copy(ctl.target).add(new THREE.Vector3(r * 1.1, r * 0.9, r * 1.4));
+  document.querySelectorAll('#list div').forEach((d) => d.classList.toggle('on', d.dataset.id === id));
+  history.replaceState(null, '', `?m=${encodeURIComponent(id)}`);
+}
+const list = document.getElementById('list');
+for (const id of ['*all', ...listModels().sort()]) {
+  const d = document.createElement('div'); d.textContent = id; d.dataset.id = id; d.onclick = () => show(id); list.appendChild(d);
+}
+window.viewerShow = show; // debug: define a model at runtime, then viewerShow('id')
+show(params.get('m') || listModels()[0] || '*all');
+function resize() { const w = el.clientWidth, h = el.clientHeight; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+renderer.setAnimationLoop(() => { ctl.update(); renderer.render(scene, cam); });
+</script>
+</body>
+</html>
