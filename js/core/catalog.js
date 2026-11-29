@@ -169,29 +169,6 @@ export const OBJECT_LIST = [
 
 export const OBJECTS = Object.fromEntries(OBJECT_LIST.map((o) => [o.id, o]));
 
-// ---------------------------------------------------------------- voxel materials (player voxel build mode)
-// mat: std | metal | glass | emissive
-export const VOXEL_MATERIALS = [
-  null,
-  { id: 1, name: 'Concrete', color: '#b9b6ae', mat: 'std', rough: 0.9 },
-  { id: 2, name: 'White Plaster', color: '#ecebe6', mat: 'std', rough: 0.8 },
-  { id: 3, name: 'Brick', color: '#9a5442', mat: 'std', rough: 0.95 },
-  { id: 4, name: 'Sandstone', color: '#d6c29a', mat: 'std', rough: 0.9 },
-  { id: 5, name: 'Dark Stone', color: '#4a4d52', mat: 'std', rough: 0.8 },
-  { id: 6, name: 'Wood', color: '#9a6a3f', mat: 'std', rough: 0.75 },
-  { id: 7, name: 'Steel', color: '#a8adb3', mat: 'metal', rough: 0.35 },
-  { id: 8, name: 'Dark Metal', color: '#3a3e44', mat: 'metal', rough: 0.4 },
-  { id: 9, name: 'Copper', color: '#b8734a', mat: 'metal', rough: 0.35 },
-  { id: 10, name: 'Glass', color: '#9fd2e6', mat: 'glass', rough: 0.05 },
-  { id: 11, name: 'Tinted Glass', color: '#3d5866', mat: 'glass', rough: 0.05 },
-  { id: 12, name: 'Hedge', color: '#3f6b35', mat: 'std', rough: 1.0 },
-  { id: 13, name: 'Red Paint', color: '#b8322c', mat: 'std', rough: 0.5 },
-  { id: 14, name: 'Blue Paint', color: '#2c5cb8', mat: 'std', rough: 0.5 },
-  { id: 15, name: 'Yellow Paint', color: '#e0b52c', mat: 'std', rough: 0.5 },
-  { id: 16, name: 'Black', color: '#1d1f22', mat: 'std', rough: 0.6 },
-  { id: 17, name: 'Light Panel', color: '#fff3d6', mat: 'emissive', rough: 0.5 },
-];
-export const VOXEL_COST = 8;
 
 export const floorByKey = (k) => FLOORS.find((f) => f && f.key === k);
 export const wallByKey = (k) => WALLS.find((w) => w && w.key === k);

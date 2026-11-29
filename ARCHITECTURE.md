@@ -24,21 +24,28 @@ must extend one, extend it backwards-compatibly and document it in this file.**
 
 - **1 tile = 1 world unit ≈ 2 m.** Map is `MAP_SIZE`=192 tiles square. Grid `(x, y)` ↔ world `(x, 0, y)`;
   tile centre = `(x+0.5, 0, y+0.5)`. Grid **y = world +Z**. World +Y is up.
-- Land is split into 32×32 plots (6×6). Start owns the centre band (`START_PLOTS`). Only owned tiles are buildable.
+- Land is split into 32×32 plots (16×16 = 256 plots, map 512×512 tiles ≈ 1 km). Start owns a 4×2 block on the
+  SOUTH map border (`START_PLOTS`). Only owned tiles are buildable. Price: `plotPrice(world)`.
+- **Road gateways** (`GATEWAYS` in constants, helpers `gatewayTiles(g)`, `isGatewayTile(x,y)`, `gatewayInfo(world,g)`
+  in state.js): pre-built 2-lane public road stubs from the map border inward. They cannot be removed or built over.
+  ALL landside traffic (cars, taxis, buses, passengers arriving/leaving, staff commuting, fuel/catering supply
+  trucks) enters and leaves the map only through gateways whose inner end is connected by player-built road
+  tiles to the airport (bus stop / taxi stand / car park). Outside the map the renderer draws the public highway
+  network that the gateways connect to (with ambient traffic). Gateways on unowned plots work once bought.
+  S1 "South Motorway" (main) and S2 start inside the starting land.
+- **Walls are full-tile blocks** (one wall type per tile, 1×1×WALL_HEIGHT, no thin/connecting walls). Glass blocks, door blocks (passable per WALLS.pass) and fences follow the same rule.
 - Scale references: person 0.9 tall, door opening 1.15, desk/counter 0.5, seat 0.22, wall `WALL_HEIGHT`=1.6.
 - Objects have rotation `rot` 0..3. In the object's local frame (rot 0) the footprint is `size=[w,h]`
   (local `lx∈[0,w)`, `ly∈[0,h)`) and the **front faces +ly** (world +Z). Rotations map front to
   r0:+y, r1:+x, r2:−y, r3:−x; three.js `rotation.y = rot * π/2`. `obj.x, obj.y` = min corner of the
   rotated footprint. Use `js/core/geometry.js` (`footprint`, `localToGrid`, `objLocalToWorld`, `objectCenter`, `DIRS`).
-- Player voxels: 0.5 units (2×2 per tile), `vz` 0..15 levels. Key = `voxelKey(vx,vy,vz)`.
-  Voxel at `(vx,vy,vz)` occupies world box `[vx*0.5, vz*0.5, vy*0.5]` + 0.5.
 
 ## 3. State
 
 `game.state = { version, meta:{name, seed, createdAt}, world, sim }`
 
 `world` (see `js/core/state.js`): `floor`, `wall`, `zone` (Uint8Array per tile, indices into `FLOORS`, `WALLS`,
-`ZONES`), `objects` (Map id → `{id,type,x,y,rot,data}`), `objGrid` (Int32Array, derived), `voxels` (Map key→material),
+`ZONES`), `objects` (Map id → `{id,type,x,y,rot,data}`), `objGrid` (Int32Array, derived),
 `plots` (Uint8Array), `plotsBought`, `nextObjectId`.
 
 `sim` is **plain JSON** owned by the sim agent (no class instances / typed arrays / THREE objects; keep caches
@@ -82,8 +89,7 @@ World commands (lead, implemented):
 | `placeObject` | `objType, x, y, rot` |
 | `removeObject` | `id` |
 | `setObjectData` | `id, key, value` (e.g. gate desk `standId`, stand `name`) |
-| `demolish` | `x0,y0,x1,y1, layers:['objects','walls','floors','zones','voxels']` |
-| `setVoxels` | `list:[vx,vy,vz,mat, …]` (mat 0 removes) |
+| `demolish` | `x0,y0,x1,y1, layers:['objects','walls','floors','zones']` |
 | `buyPlot` | `px, py` |
 
 Validation helper for previews: `canPlaceObject(game, type, x, y, rot)` → `{ok, reason, cost}`; `plotPrice(world)`.
@@ -107,7 +113,6 @@ Sim commands (sim agent implements, `scope:'sim'`):
 | `state:loaded` | state | core (new game / load / join) — rebuild everything |
 | `world:changed` | `{x0,y0,x1,y1,layers:['floor'|'wall'|'zone'|'objects'|'plots']}` | core |
 | `object:added` / `object:removed` / `object:changed` | obj | core |
-| `voxels:changed` | `{keys}` | core |
 | `plots:changed` | `{px,py}` | core |
 | `money:changed` | `{delta, category}` | core |
 | `command:applied` | `{cmd, scope}` | core (host/offline only) |
@@ -135,15 +140,14 @@ The main loop calls `sim.update(dt)` (host/offline) or `sim.clientUpdate(dt)` (c
 quality, setOverlay(null|'zones'|'plots'|'secure'), overlay, setWallMode('full'|'cut'), wallMode,
 screenToGround(clientX, clientY) → {x, z} | null  (world point on y=0),
 screenToTile(clientX, clientY) → {x, y} | null, raycaster(clientX, clientY) → THREE.Raycaster,
-projectToScreen(x, y, z) → {x, y, visible}, focusOn(wx, wz, zoom?), getDayLight() → 0 (night)..1 (day),
-pickVoxel(clientX, clientY) → {vx,vy,vz, nx,ny,nz} | null`.
+projectToScreen(x, y, z) → {x, y, visible}, focusOn(wx, wz, zoom?), getDayLight() → 0 (night)..1 (day)`.
 Keyboard: WASD/arrows pan, Q/E rotate, wheel zoom, right-drag pan, middle-drag rotate.
 **All keyboard handlers ignore events whose target is an input/textarea/select.**
 
 ### game.tools (render agent, `js/build`)
 `setTool(tool, arg)` — tools: `select`, `floor`(floorId), `wall`(wallId, 0 = remove), `zone`(zoneId, 0 = clear),
-`object`(objType), `voxel`(materialId), `demolish`(layers?), `plot`. `current {tool,arg}`, `rot`, `rotate()`,
-`cancel()`, `voxelMode 'add'|'remove'|'paint'`, `update(dt)`, `selected`. R rotates, Esc/right-click cancels.
+`object`(objType), `demolish`(layers?), `plot`. `current {tool,arg}`, `rot`, `rotate()`,
+`cancel()`, `update(dt)`, `selected`. R rotates, Esc/right-click cancels.
 Shows ghost previews (green valid / red invalid) with cost labels. Emits `tool:changed`, `tool:hover`, `select`.
 Select tool: first `game.sim.pick(raycaster)` for agents/aircraft, then objects via tile.
 

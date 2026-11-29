@@ -4,29 +4,42 @@ export const GAME_NAME = 'Airport Manager';
 export const SAVE_FORMAT = 'airport-manager-save';
 export const SAVE_VERSION = 1;
 
-export const MAP_SIZE = 192;            // tiles per side
+export const MAP_SIZE = 512;            // tiles per side (~1 km)
 export const PLOT_SIZE = 32;            // tiles per land plot side
-export const PLOTS_PER_SIDE = MAP_SIZE / PLOT_SIZE; // 6
+export const PLOTS_PER_SIDE = MAP_SIZE / PLOT_SIZE; // 16 -> 256 plots
 
-// Plots owned at the start (plot coordinates px,py). Center 4x2 band = 128x64 tiles.
+// Plots owned at the start (plot coordinates px,py): a 4x2 block (128x64 tiles) on the SOUTH
+// border of the map, where the public highway and road gateways connect to the outside world.
 export const START_PLOTS = [
-  [1, 2], [2, 2], [3, 2], [4, 2],
-  [1, 3], [2, 3], [3, 3], [4, 3],
+  [6, 14], [7, 14], [8, 14], [9, 14],
+  [6, 15], [7, 15], [8, 15], [9, 15],
 ];
-export const PLOT_BASE_PRICE = 250000;   // grows with every plot bought (see world commands)
+export const PLOT_BASE_PRICE = 150000;   // grows with every plot bought (see plotPrice in commands.js)
+export const PLOT_PRICE_GROWTH = 0.12;
 
-// Player-built voxels: 2x2 per tile horizontally, VOXEL_MAX_Z levels high.
-export const VOXEL_SIZE = 0.5;
-export const VOXELS_PER_TILE = 2;
-export const VOXEL_GRID = MAP_SIZE * VOXELS_PER_TILE; // 384
-export const VOXEL_MAX_Z = 16;
+// Road gateways: where the public road network enters the map. Each is a 2-lane road stub
+// running from the map border inward (`len` tiles). Traffic (cars, taxis, buses, staff,
+// passengers, service trucks) enters and leaves ONLY through gateways that the player has
+// connected with road tiles. Gateways on unowned land become usable once the plot is bought.
+// dir = direction pointing INTO the map: [dx, dy].
+export const GATEWAYS = [
+  { id: 'S1', name: 'South Motorway', x: 236, y: 511, dir: [0, -1], len: 10, width: 2, main: true },
+  { id: 'S2', name: 'South Road', x: 296, y: 511, dir: [0, -1], len: 6, width: 2 },
+  { id: 'S3', name: 'Southwest Road', x: 120, y: 511, dir: [0, -1], len: 6, width: 2 },
+  { id: 'S4', name: 'Southeast Road', x: 400, y: 511, dir: [0, -1], len: 6, width: 2 },
+  { id: 'W1', name: 'West Road', x: 0, y: 420, dir: [1, 0], len: 6, width: 2 },
+  { id: 'W2', name: 'West Highway', x: 0, y: 200, dir: [1, 0], len: 6, width: 2 },
+  { id: 'E1', name: 'East Road', x: 511, y: 420, dir: [-1, 0], len: 6, width: 2 },
+  { id: 'E2', name: 'East Highway', x: 511, y: 200, dir: [-1, 0], len: 6, width: 2 },
+  { id: 'N1', name: 'North Road', x: 256, y: 0, dir: [0, 1], len: 6, width: 2 },
+];
 
 export const WALL_HEIGHT = 1.6;          // world units (~3.2 m)
 export const WALL_THICKNESS = 0.22;
 
 export const START_MONEY = 2000000;
 export const MINUTES_PER_DAY = 1440;
-export const START_MINUTE = 6 * 60;      // day 0, 06:00
+export const START_MINUTE = 8 * 60;      // day 0, 08:00 (bright first impression)
 export const GAME_MINUTES_PER_SECOND = 1; // at speed 1x
 
 export const SPEEDS = [0, 1, 2, 4, 8];

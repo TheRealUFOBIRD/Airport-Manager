@@ -1,10 +1,10 @@
 // Game state: world layers (typed arrays) + sim (plain JSON owned by js/sim).
 // Everything in `state` must be serializable through serializeState().
 import {
-  MAP_SIZE, PLOT_SIZE, PLOTS_PER_SIDE, START_PLOTS, VOXEL_GRID, VOXEL_MAX_Z,
+  MAP_SIZE, PLOT_SIZE, PLOTS_PER_SIDE, START_PLOTS, GATEWAYS,
   SAVE_FORMAT, SAVE_VERSION,
 } from './constants.js';
-import { OBJECTS } from './catalog.js';
+import { OBJECTS, floorByKey } from './catalog.js';
 import { footprint } from './geometry.js';
 
 export function createState({ name = 'My Airport', seed = (Math.random() * 1e9) | 0 } = {}) {
@@ -19,15 +19,38 @@ export function createState({ name = 'My Airport', seed = (Math.random() * 1e9) 
     objGrid: new Int32Array(N * N), // object id occupying tile (0 = none). Derived, rebuilt on load.
     objects: new Map(),             // id -> { id, type, x, y, rot, data:{} }
     nextObjectId: 1,
-    voxels: new Map(),              // voxelKey -> material index
   };
   for (const [px, py] of START_PLOTS) world.plots[py * PLOTS_PER_SIDE + px] = 1;
+  const road = floorByKey('road').id;
+  for (const [x, y] of allGatewayTiles()) world.floor[y * N + x] = road;
   return {
     version: SAVE_VERSION,
     meta: { name, seed, createdAt: Date.now() },
     world,
     sim: {}, // filled by sim.setupNewGame(state)
   };
+}
+
+// ------------------------------------------------------------- gateways
+/** Tiles [x, y] of one gateway's public road stub (protected: cannot be removed or rebuilt). */
+export function gatewayTiles(g) {
+  const out = [];
+  const [dx, dy] = g.dir;
+  const px = dy ? 1 : 0, py = dx ? 1 : 0; // perpendicular (lane) direction
+  for (let i = 0; i < g.len; i++) for (let l = 0; l < g.width; l++) out.push([g.x + dx * i + px * l, g.y + dy * i + py * l]);
+  return out;
+}
+let _gwSet = null;
+export function allGatewayTiles() { return GATEWAYS.flatMap(gatewayTiles); }
+export function isGatewayTile(x, y) {
+  if (!_gwSet) { _gwSet = new Set(); for (const [gx, gy] of allGatewayTiles()) _gwSet.add(gy * MAP_SIZE + gx); }
+  return _gwSet.has(y * MAP_SIZE + x);
+}
+/** Inner end tile of a gateway (where player roads must connect) and whether its land is owned. */
+export function gatewayInfo(world, g) {
+  const t = gatewayTiles(g);
+  const inner = t[t.length - 1];
+  return { ...g, inner, owned: isOwned(world, inner[0], inner[1]) };
 }
 
 // ------------------------------------------------------------- index helpers
@@ -37,23 +60,6 @@ export function isOwned(world, x, y) {
   if (!inBounds(x, y)) return false;
   return world.plots[Math.floor(y / PLOT_SIZE) * PLOTS_PER_SIDE + Math.floor(x / PLOT_SIZE)] === 1;
 }
-export const voxelKey = (vx, vy, vz) => vx + vy * VOXEL_GRID + vz * VOXEL_GRID * VOXEL_GRID;
-export function voxelFromKey(k) {
-  const vx = k % VOXEL_GRID;
-  const vy = Math.floor(k / VOXEL_GRID) % VOXEL_GRID;
-  const vz = Math.floor(k / (VOXEL_GRID * VOXEL_GRID));
-  return [vx, vy, vz];
-}
-export const voxelInBounds = (vx, vy, vz) => vx >= 0 && vy >= 0 && vz >= 0 && vx < VOXEL_GRID && vy < VOXEL_GRID && vz < VOXEL_MAX_Z;
-
-/** True if any ground-level (vz 0..2) voxel stands on tile (x, y). Such tiles block walking. */
-export function tileHasVoxel(world, x, y) {
-  for (let vz = 0; vz < 3; vz++)
-    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++)
-      if (world.voxels.has(voxelKey(x * 2 + i, y * 2 + j, vz))) return true;
-  return false;
-}
-
 export function getObjectAt(world, x, y) {
   if (!inBounds(x, y)) return null;
   const id = world.objGrid[idx(x, y)];
@@ -110,8 +116,6 @@ function unrle(b64, len) {
 /** Plain-JSON representation of the full state (used by save files and multiplayer join). */
 export function serializeState(state) {
   const w = state.world;
-  const vox = [];
-  for (const [k, m] of w.voxels) vox.push(k, m);
   return {
     format: SAVE_FORMAT,
     version: SAVE_VERSION,
@@ -125,7 +129,6 @@ export function serializeState(state) {
       zone: rle(w.zone),
       objects: [...w.objects.values()],
       nextObjectId: w.nextObjectId,
-      voxels: vox,
     },
     sim: state.sim,
   };
@@ -134,6 +137,7 @@ export function serializeState(state) {
 export function deserializeState(data) {
   if (!data || data.format !== SAVE_FORMAT) throw new Error('Not an Airport Manager save file.');
   if (data.version > SAVE_VERSION) throw new Error('Save file is from a newer version of the game.');
+  if (data.world?.size !== MAP_SIZE) throw new Error('Save file uses an older map size and cannot be loaded.');
   const state = createState({ name: data.meta?.name, seed: data.meta?.seed });
   state.meta = { ...state.meta, ...data.meta };
   const w = state.world, d = data.world;
@@ -145,7 +149,8 @@ export function deserializeState(data) {
   w.zone = unrle(d.zone, N);
   for (const o of d.objects) w.objects.set(o.id, { data: {}, ...o });
   w.nextObjectId = d.nextObjectId;
-  for (let i = 0; i < d.voxels.length; i += 2) w.voxels.set(d.voxels[i], d.voxels[i + 1]);
+  const road = floorByKey('road').id;
+  for (const [x, y] of allGatewayTiles()) w.floor[y * w.size + x] = road;
   rebuildObjGrid(w);
   state.sim = data.sim || {};
   return state;

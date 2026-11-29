@@ -6,7 +6,8 @@ Build and run your own airport — in voxel 3D, right in the browser, alone or t
 
 ## Features
 - **Voxel 3D, top-down** — semi-realistic lighting, shadows, day/night cycle, glowing runway lights at night.
-- **Build everything**: runways, taxiways, aprons, stands, terminals (floors, walls, glass, doors), rooms (restrooms, staff rooms, baggage halls, gate lounges, food courts, retail, offices) and a free-form **voxel build mode** for your own structures.
+- **Build everything**: runways, taxiways, aprons, stands, terminals (floors, walls, glass, doors), rooms (restrooms, staff rooms, baggage halls, gate lounges, food courts, retail, offices).
+- **Huge map**: start on a small plot at the edge of a 1 km² map, connect roads to the motorway gateways and buy land to expand.
 - **Manage** passengers, staff and airlines: check-in → baggage → security → shops & food → gates → boarding, while aircraft land, taxi, turn around and take off.
 - **Airline contracts**, finances, loans, upgrades (narrow-body, wide-body, jet bridges, duty free, night ops …), star rating and objectives.
 - **Co-op multiplayer** — two players build and manage the same airport at the same time (peer-to-peer via WebRTC, just share a room code).

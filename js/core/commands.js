@@ -7,9 +7,9 @@
 //   prepare (game, cmd) host-only, before apply: stamp ids / random seeds into cmd so apply is deterministic.
 //   apply   (game, cmd) -> { ok: true } | { ok: false, reason }
 //           cmd.remote === true when a client applies a host-broadcast command (skip money checks).
-import { FLOORS, WALLS, ZONES, OBJECTS, VOXEL_COST } from './catalog.js';
-import { PLOT_BASE_PRICE, PLOTS_PER_SIDE, PLOT_SIZE, DEMOLISH_REFUND, MAP_SIZE, VOXEL_MAX_Z } from './constants.js';
-import { idx, inBounds, isOwned, stampObject, voxelKey, voxelFromKey, voxelInBounds } from './state.js';
+import { FLOORS, WALLS, ZONES, OBJECTS } from './catalog.js';
+import { PLOT_PRICE_GROWTH, PLOT_BASE_PRICE, PLOTS_PER_SIDE, PLOT_SIZE, DEMOLISH_REFUND, MAP_SIZE } from './constants.js';
+import { isGatewayTile, idx, inBounds, isOwned, stampObject } from './state.js';
 import { footprint } from './geometry.js';
 
 const handlers = new Map();
@@ -48,6 +48,7 @@ export function canPlaceObject(game, type, x, y, rot, { ignoreMoney = false } = 
     const k = idx(tx, ty);
     if (w.objGrid[k]) return fail('Blocked by another object');
     if (w.wall[k]) return fail('Blocked by a wall');
+    if (isGatewayTile(tx, ty)) return fail('Public road gateway');
     const cls = floorClass(w, tx, ty);
     switch (def.placeOn) {
       case 'interior': if (cls !== 'interior') return fail('Must be placed on terminal floor'); break;
@@ -76,7 +77,7 @@ registerCommand('buildFloor', {
       if (!isOwned(w, x, y)) continue;
       const k = idx(x, y);
       if (w.floor[k] === cmd.floor) continue;
-      if (w.objGrid[k]) continue; // never change floor under objects
+      if (w.objGrid[k] || isGatewayTile(x, y)) continue; // objects and public gateway roads stay // never change floor under objects
       if (f) cost += f.cost; else cost -= (FLOORS[w.floor[k]]?.cost || 0) * DEMOLISH_REFUND;
       tiles.push(k);
     }
@@ -98,7 +99,7 @@ registerCommand('buildWalls', {
       const x = cmd.tiles[i], y = cmd.tiles[i + 1];
       if (!inBounds(x, y) || !isOwned(w, x, y)) continue;
       const k = idx(x, y);
-      if (w.objGrid[k] || w.wall[k] === cmd.wall) continue;
+      if (w.objGrid[k] || w.wall[k] === cmd.wall || isGatewayTile(x, y)) continue;
       if (def) cost += def.cost - (w.wall[k] ? (WALLS[w.wall[k]].cost * DEMOLISH_REFUND) : 0);
       else cost -= WALLS[w.wall[k]]?.cost * DEMOLISH_REFUND || 0;
       ks.push(k);
@@ -181,7 +182,7 @@ registerCommand('setObjectData', {
 });
 
 registerCommand('demolish', {
-  // { x0, y0, x1, y1, layers: ['objects','walls','floors','zones','voxels'] }
+  // { x0, y0, x1, y1, layers: ['objects','walls','floors','zones'] }
   apply(game, cmd) {
     const w = game.state.world; const r = clampRect(cmd);
     const L = new Set(cmd.layers || ['objects', 'walls']);
@@ -199,18 +200,8 @@ registerCommand('demolish', {
       if (!isOwned(w, x, y)) continue;
       const k = idx(x, y);
       if (L.has('walls') && w.wall[k]) { refund += WALLS[w.wall[k]].cost * DEMOLISH_REFUND; w.wall[k] = 0; changed = true; layers.push('wall'); }
-      if (L.has('floors') && w.floor[k] && !w.objGrid[k]) { refund += FLOORS[w.floor[k]].cost * DEMOLISH_REFUND; w.floor[k] = 0; changed = true; layers.push('floor'); }
+      if (L.has('floors') && w.floor[k] && !w.objGrid[k] && !isGatewayTile(x, y)) { refund += FLOORS[w.floor[k]].cost * DEMOLISH_REFUND; w.floor[k] = 0; changed = true; layers.push('floor'); }
       if (L.has('zones') && w.zone[k]) { w.zone[k] = 0; changed = true; layers.push('zone'); }
-    }
-    if (L.has('voxels')) {
-      const keys = [];
-      for (const k of w.voxels.keys()) {
-        const [vx, vy] = voxelFromKey(k);
-        const tx = vx >> 1, ty = vy >> 1;
-        if (tx >= r.x0 && tx <= r.x1 && ty >= r.y0 && ty <= r.y1) keys.push(k);
-      }
-      for (const k of keys) { w.voxels.delete(k); refund += VOXEL_COST * DEMOLISH_REFUND; }
-      if (keys.length) { changed = true; game.events.emit('voxels:changed', { keys }); }
     }
     if (!changed) return fail('Nothing to demolish');
     if (refund) game.earn(refund, 'refund');
@@ -219,38 +210,7 @@ registerCommand('demolish', {
   },
 });
 
-registerCommand('setVoxels', {
-  // { list: [vx, vy, vz, mat, ...] }  mat 0 removes
-  apply(game, cmd) {
-    const w = game.state.world;
-    const changes = [];
-    let cost = 0;
-    for (let i = 0; i < cmd.list.length; i += 4) {
-      const vx = cmd.list[i], vy = cmd.list[i + 1], vz = cmd.list[i + 2], m = cmd.list[i + 3];
-      if (!voxelInBounds(vx, vy, vz) || vz >= VOXEL_MAX_Z) continue;
-      const tx = vx >> 1, ty = vy >> 1;
-      if (!isOwned(w, tx, ty)) continue;
-      const k = voxelKey(vx, vy, vz);
-      const cur = w.voxels.get(k) || 0;
-      if (cur === m) continue;
-      if (m && vz < 4 && (w.objGrid[idx(tx, ty)] || w.wall[idx(tx, ty)])) continue;
-      if (m && !cur) cost += VOXEL_COST;
-      if (!m && cur) cost -= VOXEL_COST * DEMOLISH_REFUND;
-      changes.push(k, m);
-    }
-    if (!changes.length) return fail('Nothing to change');
-    if (!game.spend(cost, 'construction', cmd)) return fail('Not enough money');
-    const keys = [];
-    for (let i = 0; i < changes.length; i += 2) {
-      if (changes[i + 1]) w.voxels.set(changes[i], changes[i + 1]); else w.voxels.delete(changes[i]);
-      keys.push(changes[i]);
-    }
-    game.events.emit('voxels:changed', { keys });
-    return OK;
-  },
-});
-
-export function plotPrice(world) { return Math.round(PLOT_BASE_PRICE * (1 + 0.35 * world.plotsBought)); }
+export function plotPrice(world) { return Math.round(PLOT_BASE_PRICE * (1 + PLOT_PRICE_GROWTH * world.plotsBought) / 1000) * 1000; }
 
 registerCommand('buyPlot', {
   // { px, py }

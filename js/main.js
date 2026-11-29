@@ -27,13 +27,26 @@ async function boot() {
   document.getElementById('loading')?.remove();
 
   let last = performance.now();
+  const tickLogic = (dt) => {
+    if (game.state && game.sim) {
+      if (game.isClient) game.sim.clientUpdate(dt); else game.sim.update(dt);
+    }
+  };
+  // Background fallback: browsers stop requestAnimationFrame in hidden tabs. Keep the
+  // simulation + networking alive (important when a co-op host tabs away), without rendering.
+  setInterval(() => {
+    const now = performance.now();
+    if (now - last < 300) return; // rAF is running
+    const dt = Math.min(1, (now - last) / 1000);
+    last = now;
+    try { tickLogic(dt); game.net?.update?.(dt); } catch (e) { console.error(e); }
+  }, 100);
+
   const frame = (t) => {
     const dt = Math.min(0.1, Math.max(0, (t - last) / 1000));
-    last = t;
+    last = Math.max(last, t);
     try {
-      if (game.state && game.sim) {
-        if (game.isClient) game.sim.clientUpdate(dt); else game.sim.update(dt);
-      }
+      tickLogic(dt);
       game.tools?.update?.(dt);
       game.net?.update?.(dt);
       game.ui?.update?.(dt);
